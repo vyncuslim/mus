@@ -6,6 +6,22 @@ import type { LanguageCode } from "@/types/lexicon";
 /** The browse page and sitemap intentionally expose only a bounded selection. */
 export const ENTRY_INDEX_LIMIT = 500;
 
+// Curated discovery priorities from observed Search Console demand (2026-12-02).
+// These are selectors only: never create or advertise a missing entry.
+export const SEO_PRIORITY_WORDS = [
+  { language: "ms", headword: "pengajaran" },
+  { language: "ms", headword: "sehelai" },
+  { language: "ms", headword: "ilmu" },
+  { language: "ms", headword: "ulat buku" },
+  { language: "en", headword: "water" },
+  { language: "ms", headword: "menulis" },
+  { language: "ms", headword: "makan" },
+  { language: "th", headword: "อาหาร" },
+  { language: "en", headword: "book" },
+  { language: "ja", headword: "食べる" },
+  { language: "ms", headword: "bahasa" },
+] as const satisfies readonly { language: LanguageCode; headword: string }[];
+
 export interface EntryIndexItem {
   language: LanguageCode;
   headword: string;
@@ -38,4 +54,18 @@ export function toIndexableEntry(candidate: {
   try { encodeURIComponent(headword); } catch { return null; }
   const definition = cleanDictionaryText(candidate.definition);
   return definition ? { language, headword, definition } : null;
+}
+
+/** Promote existing, validated canonical entries without increasing the crawl budget. */
+export function prioritizeIndexEntries(entries: readonly EntryIndexItem[]): EntryIndexItem[] {
+  const key = (entry: Pick<EntryIndexItem, "language" | "headword">) => `${entry.language}\0${entry.headword}`;
+  const remaining = new Map<string, EntryIndexItem>();
+  for (const entry of entries) if (!remaining.has(key(entry))) remaining.set(key(entry), entry);
+  const selected: EntryIndexItem[] = [];
+  for (const priority of SEO_PRIORITY_WORDS) {
+    const id = key(priority);
+    const entry = remaining.get(id);
+    if (entry) { selected.push(entry); remaining.delete(id); }
+  }
+  return [...selected, ...remaining.values()].slice(0, ENTRY_INDEX_LIMIT);
 }

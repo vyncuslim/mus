@@ -5,7 +5,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "@/db/schema";
 import { getDb } from "@/db";
 import { databaseIndexEntries, getIndexableEntries, getWordEntry } from "@/lib/dictionary-service";
-import { ENTRY_INDEX_LIMIT, toIndexableEntry, wordPath } from "@/lib/entry-index";
+import { ENTRY_INDEX_LIMIT, SEO_PRIORITY_WORDS, prioritizeIndexEntries, toIndexableEntry, wordPath } from "@/lib/entry-index";
 import { excerpt, jsonForHtml, socialMetadata } from "@/lib/seo";
 import nextConfig from "../../next.config";
 
@@ -83,6 +83,34 @@ describe("indexable entry selection", () => {
     expect(new Set(entries.map((entry) => `${entry.language}/${entry.headword}`)).size).toBe(entries.length);
     vi.mocked(getDb).mockReturnValue(db);
     expect((await getIndexableEntries()).dataSourceMode).toBe("postgresql");
+  });
+
+  it("prioritizes discovered Malay and multilingual entries without growing the index or advertising absent words", async () => {
+    await client.exec(`
+      INSERT INTO lexicon_entries(id, language, headword, normalized_headword, senses) VALUES
+      ('seo-priority-1','ms','pengajaran','pengajaran','[{"definition":"Teaching"}]'::jsonb),
+      ('seo-priority-2','ms','sehelai','sehelai','[{"definition":"A classifier"}]'::jsonb),
+      ('seo-priority-3','ms','makan','makan','[]'::jsonb),
+      ('seo-priority-4','en','water','water','[{"definition":"A liquid"}]'::jsonb);
+    `);
+    const entries = await databaseIndexEntries(db);
+    expect(entries).toHaveLength(ENTRY_INDEX_LIMIT);
+    expect(entries.slice(0, 3).map(({ language, headword }) => [language, headword])).toEqual([
+      ["ms", "pengajaran"], ["ms", "sehelai"], ["en", "water"],
+    ]);
+    expect(entries.some((entry) => entry.headword === "makan")).toBe(false);
+    expect(entries.some((entry) => entry.headword === "ilmu")).toBe(false);
+    expect(new Set(entries.map((entry) => wordPath(entry.language, entry.headword))).size).toBe(entries.length);
+    vi.mocked(getDb).mockReturnValue(db);
+    for (const item of entries.slice(0, 3)) {
+      const { entry } = await getWordEntry(item.language, item.headword);
+      expect(entry?.headword).toBe(item.headword);
+      expect(entry?.senses[0]?.definition).toBe(item.definition);
+    }
+    vi.mocked(getDb).mockReturnValue(null);
+    const fallback = await getIndexableEntries();
+    expect(fallback.entries[0]?.headword).toBe(SEO_PRIORITY_WORDS[0].headword);
+    expect(prioritizeIndexEntries([])).toEqual([]);
   });
 
   it("does not advertise DB words when a required detail column is missing", async () => {

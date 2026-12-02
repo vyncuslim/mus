@@ -38,7 +38,11 @@ export async function generateMetadata({ params }: WordParams): Promise<Metadata
   }
 
   const languageName = entry.language === "ms" ? "Malay (Bahasa Melayu)" : getLanguageMetadata(entry.language).englishName;
-  const title = `${entry.headword} — ${languageName} meaning & definition`;
+  // Malay is the primary observed lookup audience; the label describes the
+  // entry's language, not a claim that an unreviewed translation is available.
+  const title = entry.language === "ms"
+    ? `${entry.headword} — Malay meaning · 马来语词义`
+    : `${entry.headword} — ${languageName} meaning & definition`;
   const description = excerpt(`${entry.headword} (${languageName}): ${indexable.definition}`, 155);
   const canonicalPath = wordPath(entry.language, entry.headword);
   return {

@@ -8,7 +8,7 @@ import type { LanguageCode, LexiconEntry, SearchResponse, SearchSuggestion } fro
 import { computeSuggestions, executeLexiconSearch, type SearchOptions } from "./search-engine";
 import { normalizeCompactKey, normalizeSearchKey, normalizeUnicode } from "./text-normalize";
 import { SUPPORTED_LANGUAGE_CODES } from "./languages";
-import { ENTRY_INDEX_LIMIT, toIndexableEntry, type EntryIndexItem } from "./entry-index";
+import { ENTRY_INDEX_LIMIT, SEO_PRIORITY_WORDS, prioritizeIndexEntries, toIndexableEntry, type EntryIndexItem } from "./entry-index";
 
 type Database = PostgresJsDatabase<typeof schema>;
 // Do not SELECT the new optional reading columns from old, unmigrated databases.
@@ -110,19 +110,29 @@ export async function databaseIndexEntries(db: Database): Promise<EntryIndexItem
   await db.select(entryColumns).from(entriesTable).limit(0);
   // Filtering in SQL prevents empty records from crowding out useful entries.
   const definition = sql<string | null>`${entriesTable.senses}->0->>'definition'`;
+  // Targeted, indexed lookups prevent the alphabetical limit from starving
+  // high-demand languages. Match the actual canonical headword, not a slug.
+  // Distinct-on chooses the same first exact ID as the detail lookup.
+  const priorityRows = await db.selectDistinctOn([entriesTable.language, entriesTable.headword], {
+    language: entriesTable.language, headword: entriesTable.headword, definition,
+  }).from(entriesTable).where(or(...SEO_PRIORITY_WORDS.map(({ language, headword }) => and(
+    eq(entriesTable.language, language),
+    eq(entriesTable.normalizedHeadword, normalizeSearchKey(headword)),
+    eq(entriesTable.headword, headword),
+  )))).orderBy(asc(entriesTable.language), asc(entriesTable.headword), asc(entriesTable.id));
   const rows = await db.select({ language: entriesTable.language, headword: entriesTable.headword, definition })
     .from(entriesTable)
     .where(and(inArray(entriesTable.language, [...SUPPORTED_LANGUAGE_CODES]), sql`length(btrim(coalesce(${definition}, ''))) > 0`))
     .orderBy(asc(entriesTable.language), asc(entriesTable.headword), asc(entriesTable.id))
     .limit(ENTRY_INDEX_LIMIT + 1);
-  const unique = new Set<string>();
-  return rows.flatMap((row) => {
+  // If a prioritized canonical record has no valid definition, do not
+  // advertise a duplicate that its detail route would not actually render.
+  const invalid = new Set(priorityRows.filter((row) => !toIndexableEntry(row)).map((row) => `${row.language}\0${row.headword}`));
+  return prioritizeIndexEntries([...priorityRows, ...rows].flatMap((row) => {
+    if (invalid.has(`${row.language}\0${row.headword}`)) return [];
     const entry = toIndexableEntry(row);
-    const key = entry && `${entry.language}\0${entry.headword}`;
-    if (!entry || !key || unique.has(key)) return [];
-    unique.add(key);
-    return [entry];
-  }).slice(0, ENTRY_INDEX_LIMIT);
+    return entry ? [entry] : [];
+  }));
 }
 
 export async function getIndexableEntries(): Promise<{ entries: EntryIndexItem[]; dataSourceMode: "postgresql" | "starter_dataset" }> {
@@ -136,10 +146,10 @@ export async function getIndexableEntries(): Promise<{ entries: EntryIndexItem[]
     } catch { /* Unreachable or incompatible DB: match detail-page fallback. */ }
   }
   return {
-    entries: STARTER_LEXICON_ENTRIES.flatMap((entry) => {
+    entries: prioritizeIndexEntries(STARTER_LEXICON_ENTRIES.flatMap((entry) => {
       const indexable = toIndexableEntry({ language: entry.language, headword: entry.headword, definition: entry.senses[0]?.definition });
       return indexable ? [indexable] : [];
-    }).slice(0, ENTRY_INDEX_LIMIT),
+    })),
     dataSourceMode: "starter_dataset",
   };
 }

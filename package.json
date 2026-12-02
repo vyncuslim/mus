@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "vercel-build": "next build && node scripts/verify-deployment-traces.mjs",
+    "vercel-build": "vitest run tests/unit/seo.test.ts && next build && node scripts/verify-deployment-traces.mjs",
     "generate:brand": "node scripts/generate-brand-assets.mjs",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
