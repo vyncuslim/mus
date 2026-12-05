@@ -36,6 +36,7 @@ export default async function HomePage({ searchParams }: HomeParams) {
     url: resolveSiteUrl(),
     name: BRAND_NAME,
     description: HOME_DESCRIPTION,
+    publisher: {"@type":"Organization","@id":"https://vynalthai.com/#organization","name":"Vynalth AI","url":"https://vynalthai.com/","slogan":"Building Intelligence. Connecting the Future.","sameAs":["https://www.linkedin.com/company/vynalthai","https://www.crunchbase.com/organization/somnoai-digital-sleep-lab","https://x.com/vynalthai"]},
   };
   return <>
     {!isSearch && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForHtml(website) }} />}

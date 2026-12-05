@@ -18,6 +18,8 @@ export function Footer() {
         <nav aria-label={uiLocale === "zh-Hans" ? "页脚导航" : uiLocale === "ms" ? "Navigasi pengaki" : "Footer navigation"} className="flex flex-wrap gap-x-5 gap-y-2">
           <Link href="/entries" className="w-fit font-medium text-[#46695d] underline-offset-4 hover:underline dark:text-lexicon-400">{indexLabel}</Link>
           <Link href="/sources" className="w-fit font-medium text-[#46695d] underline-offset-4 hover:underline dark:text-lexicon-400">{label}</Link>
+          <a href="https://www.linkedin.com/company/vynalthai" target="_blank" rel="noopener noreferrer">Vynalth AI LinkedIn</a>
+          <a href="https://www.crunchbase.com/organization/somnoai-digital-sleep-lab" target="_blank" rel="noopener noreferrer">Vynalth AI Crunchbase</a>
         </nav>
       </div>
     </footer>
